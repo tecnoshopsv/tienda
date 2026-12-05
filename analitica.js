@@ -44,8 +44,36 @@
     var pagina = location.pathname.replace(/\.html$/, '').replace(/\/index$/, '/').replace(/(.)\/$/, '$1') || '/';
     var datos = JSON.stringify({ t: 'web', sitio: 'tienda', v: vis, s: ses, p: pagina, f: f, r: host, d: disp, e: q.get('equipo') || '' });
 
-    var enviado = false;
-    if (navigator.sendBeacon) { try { enviado = navigator.sendBeacon(DESTINO, new Blob([datos], { type: 'text/plain;charset=utf-8' })); } catch (e) {} }
-    if (!enviado && window.fetch) fetch(DESTINO, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: datos }).catch(function () {});
+    function enviar(txt) {
+      var enviado = false;
+      if (navigator.sendBeacon) { try { enviado = navigator.sendBeacon(DESTINO, new Blob([txt], { type: 'text/plain;charset=utf-8' })); } catch (e) {} }
+      if (!enviado && window.fetch) fetch(DESTINO, { method: 'POST', mode: 'no-cors', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: txt }).catch(function () {});
+    }
+    enviar(datos);
+
+    // Clics en modelos: qué equipo abren, cuál agregan al pedido y cuál consultan por WhatsApp
+    function nombreModelo(md) { return md ? (String(md.m || '') + ' ' + String(md.g || '')).trim() : ''; }
+    function modeloPorClave(k) { var l = window.modelos || []; for (var i = 0; i < l.length; i++) if (l[i].k === k) return l[i]; return null; }
+    function modeloPorOpcion(id) { var l = window.modelos || []; for (var i = 0; i < l.length; i++) { var ops = l[i].ops || []; for (var j = 0; j < ops.length; j++) if (ops[j].id === id) return l[i]; } return null; }
+    var ultimoEv = {};
+    function evento(ev, nombre) {
+      if (!nombre) return;
+      var clave = ev + '|' + nombre, t = Date.now();
+      if (ultimoEv[clave] && t - ultimoEv[clave] < 3000) return; // evita contar doble un mismo toque
+      ultimoEv[clave] = t;
+      LS.setItem('ts_ses_t', String(t));
+      enviar(JSON.stringify({ t: 'web', sitio: 'tienda', v: vis, s: ses, p: pagina, f: f, r: host, d: disp, e: '', ev: ev, m: nombre.slice(0, 60) }));
+    }
+    document.addEventListener('click', function (e) {
+      try {
+        var t = e.target; if (!t || !t.closest) return;
+        var card = t.closest('[data-modelo]');
+        if (card) return evento('ver', nombreModelo(modeloPorClave(card.getAttribute('data-modelo'))));
+        var mas = t.closest('[data-mas]');
+        if (mas) return evento('pedido', nombreModelo(modeloPorOpcion(mas.getAttribute('data-mas'))));
+        var wa = t.closest('a[href*="wa.me"]'), det = document.getElementById('modalDet');
+        if (wa && det && !det.hidden && det.contains(wa)) return evento('whatsapp', nombreModelo(modeloPorClave(window.modeloAbierto)));
+      } catch (er) {}
+    }, true);
   } catch (e) {}
 })();
